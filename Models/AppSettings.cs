@@ -92,6 +92,9 @@ public class AppSettings
     /// <summary>v1.31：目标已在运行时直接切窗口（与任务栏一致，省掉一次进程启动）。</summary>
     public bool ReuseRunningWindow { get; set; } = true;
 
+    /// <summary>v1.41：发现新安装的软件（新增桌面/开始菜单快捷方式）时托盘提醒。</summary>
+    public bool NotifyNewApps { get; set; } = true;
+
     // v0.5 Dock 自定义
     /// <summary>位置：bottomCenter（默认）/ free（⠿ 手柄拖动）。</summary>
     public string DockPositionMode { get; set; } = "bottomCenter";

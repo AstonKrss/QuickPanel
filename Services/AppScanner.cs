@@ -67,6 +67,22 @@ public static class AppScanner
             .ToList();
     }
 
+    /// <summary>v1.41：扫描单个快捷方式文件（新装软件监听用）。</summary>
+    public static ScannedApp? ScanFile(string lnkPath, string source)
+    {
+        try
+        {
+            var result = new List<ScannedApp>();
+            var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            ItemEntry(result, seen, lnkPath, source);
+            return result.FirstOrDefault();
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
     private static void ItemEntry(List<ScannedApp> result, HashSet<string> seen, string lnk, string source)
     {
         try

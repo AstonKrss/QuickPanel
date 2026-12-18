@@ -234,6 +234,13 @@
                             <TextBlock Text="ZCode、浏览器这类已在后台的软件，点击即刻切过去；按住 Shift 点击可强制开新实例。"
                                        Margin="0,5,0,0" TextWrapping="Wrap" FontSize="11"/>
 
+                            <!-- v1.41：新装软件提醒；已卸载程序自动移除 -->
+                            <CheckBox x:Name="NewAppNotifyCheck"
+                                      Content="发现新安装的软件时提醒（托盘通知）"
+                                      Margin="0,16,0,0" Click="NewAppNotify_Changed"/>
+                            <TextBlock Text="新装软件在桌面或开始菜单创建快捷方式后会提醒你一键添加到分组；已卸载的程序会自动从分组和 Dock 中移除。"
+                                       Margin="0,5,0,0" TextWrapping="Wrap" FontSize="11"/>
+
                             <TextBlock Text="鼠标热区唤出延迟" Margin="0,16,0,0"/>
                             <Grid Margin="0,6,0,0">
                                 <Grid.ColumnDefinitions>

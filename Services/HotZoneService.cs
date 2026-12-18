@@ -112,7 +112,9 @@ public class HotZoneService
                 if (!onDesktop)
                 {
                     // 光标是否在屏幕底部热区（不依赖窗口命中，Dock 隐藏时也能触发）
-                    var wa = SystemParameters.WorkArea;
+                    // v1.41：用光标所在显示器的物理像素工作区（此前 SystemParameters.WorkArea 是主屏 DIP，
+                    // 在 150% 缩放 / 多屏下与 GetCursorPos 的物理坐标不一致，会误触发）
+                    var wa = ScreenHelper.GetWorkAreaAtCursorPhysical();
                     var nearBottom = cursor.Y >= wa.Bottom - BottomRevealBand
                                      && cursor.X >= wa.Left && cursor.X <= wa.Right;
 
@@ -177,8 +179,8 @@ public class HotZoneService
             }
             if (!overDock || !dock.IsOverGroupButton(cursor))
                 ResetHover();
-
-            ResetHover();
+            else if (panel.IsVisible)
+                ResetHover(); // 面板已显示时清空悬停计时，避免收起后光标还在按钮上立刻再次弹出
 
             if (!panel.IsVisible) return;
 

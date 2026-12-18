@@ -20,6 +20,7 @@ public partial class SettingsWindow : Window
     private readonly Action<double> _opacityChanged;
     private readonly Action _appearanceChanged;
     private readonly Action _layoutChanged;
+    private readonly Action? _freeModeEntered;
     private bool _initializing = true;
     private bool _isLight;
 
@@ -27,7 +28,8 @@ public partial class SettingsWindow : Window
         Action<string> hotkeyChanged,
         Action<double> opacityChanged,
         Action appearanceChanged,
-        Action layoutChanged)
+        Action layoutChanged,
+        Action? freeModeEntered = null)
     {
         InitializeComponent();
         _vm = vm;
@@ -35,6 +37,7 @@ public partial class SettingsWindow : Window
         _opacityChanged = opacityChanged;
         _appearanceChanged = appearanceChanged;
         _layoutChanged = layoutChanged;
+        _freeModeEntered = freeModeEntered;
 
         var settings = vm.Store.Config.Settings;
 
@@ -107,6 +110,7 @@ public partial class SettingsWindow : Window
         HoverLiftSlider.Value = Math.Clamp(settings.HoverLift, 0, 20);
         HoverLiftText.Text = $"{HoverLiftSlider.Value:0}";
         ReuseRunningCheck.IsChecked = settings.ReuseRunningWindow;
+        NewAppNotifyCheck.IsChecked = settings.NotifyNewApps;
         DockTextColorBox.Text = settings.DockTextColor;
         DockDesktopOnlyCheck.IsChecked = settings.DockDesktopOnly;
         DockAlwaysVisibleCheck.IsChecked = settings.DockAlwaysVisible;
@@ -434,6 +438,13 @@ public partial class SettingsWindow : Window
         _vm.Store.Config.Settings.ReuseRunningWindow = ReuseRunningCheck.IsChecked == true;
     }
 
+    /// <summary>v1.41：新装软件提醒开关。</summary>
+    private void NewAppNotify_Changed(object sender, RoutedEventArgs e)
+    {
+        if (_initializing) return;
+        _vm.Store.Config.Settings.NotifyNewApps = NewAppNotifyCheck.IsChecked == true;
+    }
+
     // ---------- 分区导航（v0.9）----------
 
     private void Nav_SelectionChanged(object sender, SelectionChangedEventArgs e)
@@ -557,9 +568,7 @@ public partial class SettingsWindow : Window
         settings.PanelOpacity = 0.94;
         settings.IconScale = 1.0;
         settings.PanelScale = 1.0;
-        settings.DockPositionMode = "bottomCenter";
-        settings.DockX = 0;
-        settings.DockY = 0;
+        // v1.41：不重置 Dock 位置 —— 用户自己摆的位置属于布局，不属于外观（位置有单独的「重置位置」按钮）
         settings.DockTopmost = false;
         settings.DockIconPlate = true;
         settings.DockTextColor = "#000000";
@@ -580,8 +589,6 @@ public partial class SettingsWindow : Window
         IconScaleSlider.Value = 1.0;
         WidgetScaleSlider.Value = 1.0;
         PanelScaleSlider.Value = 1.0;
-        PosCenterRadio.IsChecked = true;
-        PosFreeRadio.IsChecked = false;
         DockTopmostCheck.IsChecked = false;
         PlateRadio.IsChecked = true;
         BareRadio.IsChecked = false;
@@ -598,8 +605,11 @@ public partial class SettingsWindow : Window
     private void Pos_Changed(object sender, RoutedEventArgs e)
     {
         if (_initializing) return;
-        _vm.Store.Config.Settings.DockPositionMode =
-            PosFreeRadio.IsChecked == true ? "free" : "bottomCenter";
+        var settings = _vm.Store.Config.Settings;
+        var free = PosFreeRadio.IsChecked == true;
+        if (free && settings.DockPositionMode != "free")
+            _freeModeEntered?.Invoke(); // v1.41：切到自由模式时记录 Dock 当前位置，重启后不会跳到旧坐标
+        settings.DockPositionMode = free ? "free" : "bottomCenter";
 
         _layoutChanged();
     }
@@ -707,7 +717,11 @@ public partial class SettingsWindow : Window
     {
         try
         {
-            var dlg = new ScanAddWindow(_vm) { Owner = this };
+            var dlg = new ScanAddWindow(_vm)
+            {
+                Owner = this,
+                WindowStartupLocation = WindowStartupLocation.CenterOwner,
+            };
             dlg.ShowDialog();
             RefreshItemsHeader();
         }
@@ -795,10 +809,14 @@ public partial class SettingsWindow : Window
         var to = g.Items.IndexOf(targetItem);
         if (from < 0 || to < 0 || from == to) return;
 
+        // v1.41：先按"原列表的插入点"计算，再扣除自身被移走造成的位移
         var pos = e.GetPosition(target);
-        if (pos.Y > target.ActualHeight / 2 && to < g.Items.Count - 1) to++;
+        var insertAt = to + (pos.Y > target.ActualHeight / 2 ? 1 : 0);
+        if (from < insertAt) insertAt--;
+        insertAt = Math.Clamp(insertAt, 0, g.Items.Count - 1);
+        if (insertAt == from) return;
 
-        _vm.MoveItemWithinGroup(g, dragged, to);
+        _vm.MoveItemWithinGroup(g, dragged, insertAt);
         e.Handled = true;
     }
 

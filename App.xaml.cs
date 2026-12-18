@@ -23,6 +23,9 @@ public partial class App : Application
     private SettingsWindow? _settings;
     private WinForms.NotifyIcon? _tray;
     private SD.Icon? _trayIcon;
+    private NewAppWatcher? _newApps;
+    private readonly List<ScannedApp> _pendingNewApps = new();
+    private DispatcherTimer? _cleanupTimer;
     private string _currentBackgroundMode = "acrylic";
     private bool _currentPlate = true;
     private bool _currentNearInvisible;
@@ -107,6 +110,19 @@ public partial class App : Application
         MainWindow = _dock;
         _hotzone.Start();
         _guard.StartActivateListener(() => Dispatcher.Invoke(ShowPanel));
+
+        // v1.41：监听新装软件（桌面 / 开始菜单新增快捷方式）→ 托盘提醒
+        _newApps = new NewAppWatcher(_vm);
+        _newApps.NewAppsDetected += OnNewAppsDetected;
+
+        // v1.41：自动清理已卸载/已删除的条目 —— 启动空闲时跑一次，之后每 30 秒检查一次
+        Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle, new Action(CleanupMissingAndNotify));
+        _cleanupTimer = new DispatcherTimer(DispatcherPriority.Background)
+        {
+            Interval = TimeSpan.FromSeconds(30),
+        };
+        _cleanupTimer.Tick += (_, _) => CleanupMissingAndNotify();
+        _cleanupTimer.Start();
 
 
         // v1.20：预热面板 —— 启动时以 0 透明度显示一次再隐藏，
@@ -204,7 +220,8 @@ public partial class App : Application
 
     protected override void OnExit(ExitEventArgs e)
     {
-
+        _newApps?.Dispose();
+        _cleanupTimer?.Stop();
         _tray?.Dispose();
         _hotzone?.Stop();
         _hotkeys?.Dispose();
@@ -212,9 +229,76 @@ public partial class App : Application
         base.OnExit(e);
     }
 
+    // ---------- v1.41：已卸载程序自动清理 / 新装软件提醒 ----------
+
+    /// <summary>清理目标已不存在的条目，并在 Dock 上轻提示移除了什么。</summary>
+    private void CleanupMissingAndNotify()
+    {
+        if (_vm is null) return;
+        var removed = _vm.CleanupMissingItems();
+        if (removed.Count == 0) return;
+
+        var names = string.Join("、", removed.Take(3));
+        if (removed.Count > 3) names += $" 等 {removed.Count} 个";
+        try { _dock?.ShowToast($"已自动移除已卸载的程序：{names}"); } catch { /* 提示失败忽略 */ }
+        RebuildTrayMenu();
+    }
+
+    /// <summary>新装软件检测回调（UI 线程）：记录待添加列表 + 托盘气泡提醒。</summary>
+    private void OnNewAppsDetected(List<ScannedApp> apps)
+    {
+        if (_store?.Config.Settings.NotifyNewApps != true) return;
+        foreach (var app in apps)
+        {
+            if (_pendingNewApps.Any(p => string.Equals(p.Item.Target, app.Item.Target, StringComparison.OrdinalIgnoreCase)))
+                continue;
+            _pendingNewApps.Add(app);
+        }
+        if (_pendingNewApps.Count == 0) return;
+
+        var names = string.Join("、", _pendingNewApps.Take(3).Select(a => a.Item.Name));
+        var suffix = _pendingNewApps.Count > 3 ? $" 等 {_pendingNewApps.Count} 个" : "";
+        try
+        {
+            _tray?.ShowBalloonTip(8000, "QuickPanel · 发现新程序",
+                $"检测到新安装：{names}{suffix}。点击这里添加到分组。", WinForms.ToolTipIcon.Info);
+        }
+        catch { /* 通知失败不影响使用 */ }
+        try { _dock?.ShowToast($"发现新程序：{names}{suffix}（点击托盘图标可添加）", 4500); } catch { /* 忽略 */ }
+        RebuildTrayMenu();
+    }
+
+    private void OpenNewAppsDialog()
+    {
+        if (_vm is null) return;
+        // 提醒期间软件可能已被卸载/快捷方式被删：打开前剔除失效项
+        _pendingNewApps.RemoveAll(a => !ItemHealth.IsAlive(a.Item));
+        if (_pendingNewApps.Count == 0)
+        {
+            RebuildTrayMenu();
+            return;
+        }
+        try
+        {
+            var dlg = new ScanAddWindow(_vm, _pendingNewApps.ToList());
+            dlg.ShowDialog();
+            if (dlg.AddedAny) _pendingNewApps.Clear();
+            RebuildTrayMenu();
+        }
+        catch (Exception ex)
+        {
+            LogError(ex);
+        }
+    }
+
     // ---------- 面板唤出 ----------
 
-    private void ShowPanel() => _panel?.ShowPanel();
+    private void ShowPanel()
+    {
+        // v1.41：打开面板前先清理已卸载的条目，保证用户看到的永远是最新的
+        try { CleanupMissingAndNotify(); } catch { /* 忽略 */ }
+        _panel?.ShowPanel();
+    }
 
     private void TogglePanel()
     {
@@ -299,6 +383,7 @@ public partial class App : Application
         _panel = new PanelWindow(_vm);
         _dock = new DockBarWindow(_vm, ShowPanel, OpenSettings);
         _panel.SetDock(_dock);
+        _panel.IsVisibleChanged += Panel_HiddenForTrim; // v1.41：重建窗口后重新订阅内存整理
         _dock.Opacity = _store.Config.Settings.Opacity;
         _panel.ApplyScale();
 
@@ -330,9 +415,19 @@ public partial class App : Application
             try { _settings.Activate(); } catch { /* 已关闭等场景 */ }
             return;
         }
-        _settings = new SettingsWindow(_vm!, ApplyHotkey, ApplyOpacity, ApplyAppearance, ApplyLayout);
+        _settings = new SettingsWindow(_vm!, ApplyHotkey, ApplyOpacity, ApplyAppearance, ApplyLayout, CaptureDockPositionForFreeMode);
         _settings.ShowDialog();
         _settings = null;
+    }
+
+    /// <summary>v1.41：设置里切到"自由拖动"时，先把 Dock 当前坐标记下来，重启后不会跳回旧坐标。</summary>
+    private void CaptureDockPositionForFreeMode()
+    {
+        if (_store is null || _dock is null) return;
+        var s = _store.Config.Settings;
+        s.DockX = _dock.Left;
+        s.DockY = _dock.Top;
+        _vm?.SaveConfig();
     }
 
     // ---------- 托盘（F34）----------
@@ -349,6 +444,7 @@ public partial class App : Application
 
         RebuildTrayMenu();
         _tray.DoubleClick += (_, _) => ShowPanel();
+        _tray.BalloonTipClicked += (_, _) => OpenNewAppsDialog();
     }
 
     /// <summary>F34 v0.6：托盘快速分组入口（分组变化时重建）。</summary>
@@ -359,6 +455,11 @@ public partial class App : Application
         var menu = new WinForms.ContextMenuStrip();
         menu.Items.Add("显示面板", null, (_, _) => ShowPanel());
         menu.Items.Add("设置", null, (_, _) => OpenSettings());
+        if (_pendingNewApps.Count > 0)
+        {
+            var count = _pendingNewApps.Count;
+            menu.Items.Add($"发现新程序（{count}）…", null, (_, _) => OpenNewAppsDialog());
+        }
         menu.Items.Add(new WinForms.ToolStripSeparator());
 
         foreach (var group in _vm.Groups)

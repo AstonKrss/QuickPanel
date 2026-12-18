@@ -13,8 +13,6 @@ public static class RunningAppActivator
 {
     private const int SW_RESTORE = 9;
 
-    private static readonly Dictionary<string, string?> Resolved = new(StringComparer.OrdinalIgnoreCase);
-
     [DllImport("user32.dll")]
     private static extern bool SetForegroundWindow(IntPtr hWnd);
 
@@ -64,39 +62,21 @@ public static class RunningAppActivator
         return false;
     }
 
-    /// <summary>把 .lnk/.exe 解析成 exe 路径（结果缓存，首启一次开销）。</summary>
+    /// <summary>把 .lnk/.exe 解析成 exe 路径（v1.41：复用 ShortcutTargetResolver 的短时缓存，lnk 改指向后不会永久用旧值）。</summary>
     private static string? ResolveExecutable(string target)
     {
         if (string.IsNullOrWhiteSpace(target)) return null;
-        if (Resolved.TryGetValue(target, out var cached)) return cached;
+        if (target.EndsWith(".exe", StringComparison.OrdinalIgnoreCase))
+            return File.Exists(target) ? target : null;
 
-        string? result = null;
-        try
+        if (!target.EndsWith(".lnk", StringComparison.OrdinalIgnoreCase)) return null;
+        var path = ShortcutTargetResolver.Resolve(target);
+        if (!string.IsNullOrWhiteSpace(path)
+            && path.EndsWith(".exe", StringComparison.OrdinalIgnoreCase)
+            && File.Exists(path))
         {
-            if (target.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) && File.Exists(target))
-            {
-                result = target;
-            }
-            else if (target.EndsWith(".lnk", StringComparison.OrdinalIgnoreCase) && File.Exists(target))
-            {
-                var shellType = Type.GetTypeFromProgID("WScript.Shell");
-                if (shellType is not null)
-                {
-                    dynamic shell = Activator.CreateInstance(shellType)!;
-                    dynamic shortcut = shell.CreateShortcut(target);
-                    string path = (string)shortcut.TargetPath;
-                    if (!string.IsNullOrWhiteSpace(path)
-                        && path.EndsWith(".exe", StringComparison.OrdinalIgnoreCase)
-                        && File.Exists(path))
-                    {
-                        result = path;
-                    }
-                }
-            }
+            return path;
         }
-        catch { result = null; }
-
-        Resolved[target] = result;
-        return result;
+        return null;
     }
 }

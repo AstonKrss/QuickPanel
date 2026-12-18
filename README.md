@@ -6,7 +6,7 @@ Windows 快捷启动面板 — 分组式启动面板 + 屏幕底部的透明 Doc
 
 ![platform](https://img.shields.io/badge/platform-Windows%2010%20%2F%2011%20x64-0078D4)
 ![.NET](https://img.shields.io/badge/.NET-8.0%20LTS-512BD4)
-![version](https://img.shields.io/badge/version-1.31.0-7C6FFF)
+![version](https://img.shields.io/badge/version-1.41.0-7C6FFF)
 ![license](https://img.shields.io/badge/license-MIT-green)
 
 **[⬇ 下载安装包（Releases）](https://github.com/AstonKrss/QuickPanel/releases/latest)** —— Setup.exe 双击即装，无需任何运行库
@@ -19,12 +19,13 @@ Windows 快捷启动面板 — 分组式启动面板 + 屏幕底部的透明 Doc
 |---|---|
 | 桌面图标越堆越多，想用的程序翻半天 | 分组收纳 + 全局搜索（支持拼音首字母），`Alt+Q` 一下直达 |
 | 启动器点开「已经在后台」的软件特别慢 | 已运行的软件**直接切到前台**（与任务栏一致），实测 233ms；普通启动器再拉起一个进程要 6 秒+ |
-| 想要干净的桌面，又不敢删快捷方式 | **桌面留白**：只隐藏壁纸上的图标，文件一个不删，托盘一键恢复 |
+| 软件卸载后图标还赖在面板里 | 启动、定时、打开面板时自动检测，目标已不存在的条目**自动消失**（U 盘/网络盘不误删） |
+| 新装了软件要手动去设置里找半天 | 监听桌面/开始菜单新增快捷方式，**托盘气泡 + Dock 轻提示**，点一下勾选即可加入分组 |
 | 启动器花里胡哨，和壁纸糊在一起看不清 | 底色 / 透明度 / 文字颜色 / 圆角 / 间距全部可调，文字按底色自动反差 |
 | 初始化向导自作主张给你分一堆没用的组 | 向导**不替你分类**：程序铺成图标墙，自己建组自己拖 |
 | 好看的启动器都依赖全家桶 | 单 exe、零第三方依赖、零外联，装完即用 |
 
-一句话：**把桌面和启动这件事收进一个按 `Alt+Q` 就出现的面板，桌面留给你自己。**
+一句话：**把启动这件事收进一个按 `Alt+Q` 就出现的面板，桌面留给你自己。**
 
 > 已知不足、实测基线和版本计划见 [ROADMAP.md](ROADMAP.md)。
 
@@ -56,12 +57,11 @@ Windows 快捷启动面板 — 分组式启动面板 + 屏幕底部的透明 Doc
 ### 初始化向导（不替你做决定）
 - 5 步：欢迎 → **整理**（桌面程序铺成图标墙，自己建分组、拖进去）→ 呼出方式与启动项 → 外观 → 完成
 - 不自动分类：扫描到的程序由你拖进自建分组，右上角「+ 新建分组」
-- 可选**桌面留白**：隐藏壁纸上的桌面图标，快捷方式仍在桌面文件夹里，
-  从此桌面只剩壁纸；托盘/设置一键恢复，退出 QuickPanel 自动恢复
+- 向导结束即可使用；想要更干净的桌面可用 Windows 自带「桌面右键 → 查看 → 显示桌面图标」
 
 ### 生命周期
 - 全局热键（默认 `Alt+Q`，冲突自动回退）、鼠标热区（仅分组按钮上触发）、单实例
-- 托盘：显示面板 / 分组快速入口 / **隐藏桌面图标开关** / 备份配置 / 退出
+- 托盘：显示面板 / 分组快速入口 / 发现新程序入口 / 备份配置 / 退出
 
 ### 数据
 - `%AppData%\QuickPanel\config.json` 明文 JSON，可手改/备份/迁移
@@ -75,9 +75,9 @@ Windows 快捷启动面板 — 分组式启动面板 + 屏幕底部的透明 Doc
 
 | 形态 | 大小 | 适用 |
 |---|---|---|
-| `QuickPanel-v1.31.0-win-x64.zip` | 0.4 MB | 本机已装 .NET 8 桌面运行时 |
-| `QuickPanel-v1.31.0-standalone-win-x64/` | 68 MB | 任何 Win10/11 x64，**无需运行时**；解压后双击「安装.bat」 |
-| `QuickPanel-v1.31.0-Setup.exe` | 61 MB | 同上，但只有一个 exe；双击即装（静默安装并设为开机启动） |
+| `QuickPanel-v1.41.0-win-x64.zip` | 0.4 MB | 本机已装 .NET 8 桌面运行时 |
+| `QuickPanel-v1.41.0-standalone-win-x64.zip` | 65 MB | 任何 Win10/11 x64，**无需运行时**；解压后双击「安装.bat」 |
+| `QuickPanel-v1.41.0-Setup.exe` | 61 MB | 同上，但只有一个 exe；双击即装（静默安装并设为开机启动） |
 
 > 为什么有的包要 .NET：经典软件目标 .NET Framework 4.8（Windows 自带），本项目用 .NET 8 ——
 > 它不在 Windows 里，要么单独装，要么把运行时一起打包（后两种就是）。
@@ -114,7 +114,8 @@ Windows 快捷启动面板 — 分组式启动面板 + 屏幕底部的透明 Doc
 | 中键图标 | 管理员运行 |
 | ⠿ 手柄 | 拖动 Dock 到任意位置（只有手柄能拖） |
 | Dock 右键空白 | 新建分组 / 设置 |
-| 托盘图标 | 显示面板 / 分组入口 / **隐藏桌面图标** / 设置 / 备份 / 退出 |
+| 托盘图标 | 显示面板 / 分组入口 / 发现新程序 / 设置 / 备份 / 退出 |
+| 设置 → 常规 | 新装软件提醒开关；已卸载程序自动移除 |
 
 ---
 
@@ -147,7 +148,8 @@ dotnet publish -c Release -r win-x64 --self-contained true \
 | 坑 | 结论 |
 |---|---|
 | DWM SystemBackdrop 涂满整个窗口矩形 | 与"悬停余量"无法共存 → 统一分层窗口 + 半透明色板 |
-| Win11 24H2 上 `WM_COMMAND 0x7402` 隐藏桌面图标失效 | 改 ShowWindow 隐藏桌面视图 + 同步 HideIcons 注册表 |
+| Win11 24H2 上外部程序隐藏桌面图标全部失效（0x7402 / ShowWindow / SHGetSetSettings） | 不做隐藏，改为引导用 Windows 原生「显示桌面图标」 |
+| 卸载后 `.lnk` 还在 / 快捷方式目标 exe 已删 | 自动清理时解析 `.lnk` 真实目标；U 盘、网络盘、UNC 保守保留 |
 | 混合 DPI 多屏下 WPF `CenterScreen` 算到屏幕外 | 按鼠标所在显示器工作区手动居中 |
 | 点击空白衬垫拖动 + 静默切自由模式 | 只有 ⠿ 手柄能拖，且必须真的移动过才落盘 |
 | Electron 类应用"再启动"要走单实例握手（6 秒+） | 已运行直接切窗口，与任务栏行为一致 |
@@ -161,7 +163,8 @@ QuickPanel/
 ├─ QuickPanel.csproj / app.manifest / App.xaml(.cs) / Assets/QuickPanel.ico
 ├─ Models/      LaunchItem · Group · AppSettings(+AppConfig)
 ├─ Services/    ConfigStore · ShortcutParser · IconCache · LaunchService · RunningAppActivator
-│               HotkeyService · HotZoneService · DesktopIcons · ScreenHelper · SystemMonitor
+│               HotkeyService · HotZoneService · ScreenHelper · SystemMonitor
+│               ItemHealth · NewAppWatcher · ShortcutTargetResolver
 │               PinyinIndex · ShellIconFactory · FirstRunSeeder · Acrylic · Theme
 │               SingleInstanceGuard · Autostart · Links · Win32
 ├─ ViewModels/  ViewModels.cs（ItemVM/GroupVM/MainViewModel）

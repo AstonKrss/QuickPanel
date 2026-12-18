@@ -62,6 +62,13 @@ public partial class DockBarWindow : Window
         Topmost = vm.Store.Config.Settings.DockTopmost;
 
         Loaded += (_, _) => { ApplyLayout(initial: true); RebuildPinVisuals(); ApplyWidgets(); };
+        Closed += (_, _) =>
+        {
+            // v1.41：重建窗口时旧实例要彻底解绑，否则 VM 的事件会一直持有旧窗口（泄漏 + 重复回调）
+            try { _vm.DockPins.CollectionChanged -= OnPinsChanged; } catch { }
+            try { _widgetTimer?.Stop(); } catch { }
+            _widgetTimer = null;
+        };
         SizeChanged += (_, _) => Reposition();
         vm.DockPins.CollectionChanged += OnPinsChanged;
         // ItemsSource 绑定晚于 Loaded 才填充（见 §6.3），以容器生成事件为准重建引用
@@ -236,11 +243,13 @@ public partial class DockBarWindow : Window
                 Left = settings.DockX;
                 Top = settings.DockY;
                 // v1.16：若保存位置在已断开的显示器上，拉回可见区域
+                // v1.41：用窗口自身所在显示器的工作区（窗口已定位到保存坐标 → MonitorFromWindow 即该屏），
+                // 此前用 GetWorkAreaAtCursor() 会把另一块屏上的 Dock 拽到鼠标所在屏（"自己乱跑"的根因）
                 Dispatcher.BeginInvoke(DispatcherPriority.Loaded, new Action(() =>
                 {
                     try
                     {
-                        var area = ScreenHelper.GetWorkAreaAtCursor();
+                        var area = ScreenHelper.GetWorkAreaForWindow(this);
                         var before = (Left, Top);
                         ScreenHelper.ClampWindow(this, area);
                         if (before != (Left, Top))
@@ -734,17 +743,10 @@ public partial class DockBarWindow : Window
 
     // ---------- v1.17：Dock 内拖拽排序 / 拖出取消钉选 ----------
 
-    /// <summary>DragOver 实时记录光标下的图钉（Drop 时直接用，避免坐标反查失败）。</summary>
-    private ItemVM? _dragOverTarget;
-
     private void PinHost_DragOver(object sender, DragEventArgs e)
     {
         if (e.Data.GetDataPresent("QuickPanel.Pin"))
-        {
             e.Effects = DragDropEffects.Move;          // Dock 内部重排
-            try { _dragOverTarget = FindPinAtPoint(e.GetPosition(PinHost)); }
-            catch { _dragOverTarget = null; }
-        }
         else if (e.Data.GetDataPresent("QuickPanel.Item"))
             e.Effects = DragDropEffects.Copy;          // 面板条目 → 钉选
         else if (e.Data.GetDataPresent(DataFormats.FileDrop))
@@ -754,8 +756,8 @@ public partial class DockBarWindow : Window
         e.Handled = true;
     }
 
-    /// <summary>v1.18：轻量提示（不改动 Dock 布局，1.8 秒后自动消失）。</summary>
-    private void ShowToast(string message)
+    /// <summary>v1.18：轻量提示（不改动 Dock 布局，默认 1.8 秒后自动消失）。v1.41：公开供自动清理/新程序提示使用。</summary>
+    public void ShowToast(string message, int durationMs = 1800)
     {
         try
         {
@@ -776,7 +778,7 @@ public partial class DockBarWindow : Window
                 AllowsTransparency = true,
                 VerticalOffset = -12,
             };
-            var timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(1800) };
+            var timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(Math.Max(800, durationMs)) };
             timer.Tick += (_, _) => { timer.Stop(); popup.IsOpen = false; };
             timer.Start();
         }
@@ -821,19 +823,18 @@ public partial class DockBarWindow : Window
 
     private void PinHost_Drop(object sender, DragEventArgs e)
     {
-        // 场景 1：Dock 内部重排
+        // 场景 1：Dock 内部重排（v1.41：按光标插入点计算最终索引，向右拖不再错位一格）
         if (e.Data.GetData("QuickPanel.Pin") is ItemVM dragged)
         {
-            var target = _dragOverTarget ?? FindPinAtPoint(e.GetPosition(PinHost));
-            _dragOverTarget = null;
-
-            if (target != null && !ReferenceEquals(target, dragged))
+            var from = _vm.DockPins.IndexOf(dragged);
+            if (from >= 0)
             {
-                var from = _vm.DockPins.IndexOf(dragged);
-                var to = _vm.DockPins.IndexOf(target);
-                if (from >= 0 && to >= 0 && from != to)
+                var insertAt = ComputeInsertIndex(e.GetPosition(PinHost));
+                if (from < insertAt) insertAt--;
+                insertAt = Math.Clamp(insertAt, 0, _vm.DockPins.Count - 1);
+                if (insertAt != from)
                 {
-                    _vm.DockPins.Move(from, to);
+                    _vm.DockPins.Move(from, insertAt);
                     _vm.SaveConfig();
                 }
             }

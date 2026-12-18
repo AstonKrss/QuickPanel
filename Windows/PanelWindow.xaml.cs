@@ -71,6 +71,13 @@ public partial class PanelWindow : Window
             HidePanel();
         };
 
+        // v1.41：窗口关闭时停掉轮询计时器，避免重建窗口后旧计时器继续跑
+        Closed += (_, _) =>
+        {
+            try { _dropWatch?.Stop(); } catch { }
+            _dropWatch = null;
+        };
+
         // v1.7：全局 Esc / Enter（不依赖搜索框焦点）
         PreviewKeyDown += (_, e) =>
         {
@@ -523,6 +530,7 @@ public partial class PanelWindow : Window
     private void Item_RightClick(object sender, MouseButtonEventArgs e)
     {
         if (sender is not FrameworkElement fe || fe.Tag is not ItemVM item) return;
+        e.Handled = true; // v1.41：阻止冒泡到面板根右键菜单（此前会同时弹出两个菜单）
 
         // F7 v0.6：增强菜单
         var menu = new ContextMenu { PlacementTarget = fe, Placement = PlacementMode.Bottom };
@@ -651,8 +659,8 @@ public partial class PanelWindow : Window
     /// <summary>v1.7：面板空白处右键 → 添加条目 / 新建分组。</summary>
     private void Root_RightClick(object sender, MouseButtonEventArgs e)
     {
-        // 只在空白处触发（图标有自己的菜单）
-        if (e.OriginalSource is FrameworkElement fe && fe.Tag is ItemVM) return;
+        // 只在空白处触发（图标有自己的菜单；v1.41：沿视觉树向上找，点图标内部的图片/文字也算图标区域）
+        if (IsInsideItemTile(e.OriginalSource as DependencyObject)) return;
 
         var menu = new ContextMenu { PlacementTarget = this, Placement = PlacementMode.MousePoint };
 
@@ -676,6 +684,22 @@ public partial class PanelWindow : Window
 
         menu.IsOpen = true;
         e.Handled = true;
+    }
+
+    private static bool IsInsideItemTile(DependencyObject? source)
+    {
+        try
+        {
+            while (source != null)
+            {
+                if (source is FrameworkElement fe && fe.Tag is ItemVM) return true;
+                source = source is System.Windows.Media.Visual or System.Windows.Media.Media3D.Visual3D
+                    ? VisualTreeHelper.GetParent(source)
+                    : null;
+            }
+        }
+        catch { /* 忽略 */ }
+        return false;
     }
 
     /// <summary>v1.7：添加条目对话框。</summary>

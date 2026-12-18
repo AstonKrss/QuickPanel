@@ -101,6 +101,46 @@ public static class ScreenHelper
         }
     }
 
+    /// <summary>
+    /// v1.41：光标所在显示器的工作区（物理像素，与 Win32.GetCursorPos / GetWindowRect 一致）。
+    /// 供热区等物理坐标判定使用，避免 DIP 与物理像素混用及多屏偏移。
+    /// </summary>
+    public static Win32.RECT GetWorkAreaAtCursorPhysical()
+    {
+        try
+        {
+            if (!Win32.GetCursorPos(out var cur)) return ToPhysical(SystemParameters.WorkArea);
+            var hmon = MonitorFromPoint(new POINT { X = cur.X, Y = cur.Y }, MONITOR_DEFAULTTONEAREST);
+            if (hmon == IntPtr.Zero) return ToPhysical(SystemParameters.WorkArea);
+
+            var mi = new MONITORINFO { cbSize = Marshal.SizeOf<MONITORINFO>() };
+            if (!GetMonitorInfo(hmon, ref mi)) return ToPhysical(SystemParameters.WorkArea);
+            return new Win32.RECT
+            {
+                Left = mi.rcWork.Left,
+                Top = mi.rcWork.Top,
+                Right = mi.rcWork.Right,
+                Bottom = mi.rcWork.Bottom,
+            };
+        }
+        catch
+        {
+            return ToPhysical(SystemParameters.WorkArea);
+        }
+    }
+
+    private static Win32.RECT ToPhysical(Rect dip)
+    {
+        var scale = GetPrimaryScale();
+        return new Win32.RECT
+        {
+            Left = (int)Math.Round(dip.Left * scale),
+            Top = (int)Math.Round(dip.Top * scale),
+            Right = (int)Math.Round(dip.Right * scale),
+            Bottom = (int)Math.Round(dip.Bottom * scale),
+        };
+    }
+
     /// <summary>窗口的 DPI 缩放（1.0 / 1.25 / 1.5 …）。</summary>
     public static double GetScaleForWindow(IntPtr hwnd)
     {

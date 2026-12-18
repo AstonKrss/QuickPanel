@@ -56,22 +56,17 @@ public class ItemVM : INotifyPropertyChanged
     }
 
     /// <summary>v1.15：目标文件/文件夹不存在（URL 类恒为 false）。界面据此置灰提示。</summary>
-    public bool IsMissing
-    {
-        get
-        {
-            try
-            {
-                if (Model.Kind == ItemKind.Url) return false;
-                if (string.IsNullOrWhiteSpace(Model.Target)) return true;
-                return !File.Exists(Model.Target) && !Directory.Exists(Model.Target);
-            }
-            catch { return false; }
-        }
-    }
+    public bool IsMissing => !ItemHealth.IsAlive(Model);
 
     /// <summary>v1.15：供绑定使用的置灰提示文案。</summary>
     public string MissingHint => IsMissing ? "（目标不存在）" : "";
+
+    /// <summary>v1.41：重新计算并通知缺失状态（清理检查后刷新界面）。</summary>
+    public void RefreshHealth()
+    {
+        OnPropertyChanged(nameof(IsMissing));
+        OnPropertyChanged(nameof(MissingHint));
+    }
 
     /// <summary>所属分组（搜索结果副标题与移动分组用；Dock 钉选副本为 null）。</summary>
     public GroupVM? OwnerGroup { get; set; }
@@ -189,7 +184,7 @@ public class MainViewModel : INotifyPropertyChanged
         if (!Store.FirstRun && !Store.Config.Settings.DockSeeded && Store.Config.DockPins.Count == 0)
         {
             foreach (var item in Store.Config.Groups.SelectMany(g => g.Items).Take(6))
-                Store.Config.DockPins.Add(item);
+                Store.Config.DockPins.Add(CloneItem(item)); // v1.41：克隆，避免与分组条目共享同一 Model 实例
         }
         // 已有钉选或已完成播种 → 标记，避免清空后重启又被填回
         if (Store.Config.DockPins.Count > 0 || Store.FirstRun)
@@ -208,6 +203,61 @@ public class MainViewModel : INotifyPropertyChanged
         Store.Config.Groups = Groups.Select(g => g.Model).ToList();
         Store.Config.DockPins = DockPins.Select(p => p.Model).ToList();
         Store.Save();
+    }
+
+    /// <summary>复制条目模型（钉选/播种使用独立副本，不与分组共享实例）。</summary>
+    private static LaunchItem CloneItem(LaunchItem item) => new()
+    {
+        Name = item.Name,
+        Target = item.Target,
+        Args = item.Args,
+        WorkDir = item.WorkDir,
+        Kind = item.Kind,
+        RunAsAdmin = item.RunAsAdmin,
+        IconCache = item.IconCache,
+    };
+
+    /// <summary>
+    /// v1.41：自动移除目标已不存在的条目（软件被卸载 / 快捷方式被删除）。
+    /// 同时检查分组与 Dock 钉选；有变化时立即持久化。返回被移除条目的显示名。
+    /// </summary>
+    public List<string> CleanupMissingItems()
+    {
+        var removed = new List<string>();
+        try
+        {
+            foreach (var group in Groups)
+            {
+                for (var i = group.Items.Count - 1; i >= 0; i--)
+                {
+                    var vm = group.Items[i];
+                    if (ItemHealth.IsAlive(vm.Model)) continue;
+                    removed.Add(vm.Name);
+                    group.RemoveItem(vm);
+                }
+            }
+
+            for (var i = DockPins.Count - 1; i >= 0; i--)
+            {
+                var vm = DockPins[i];
+                if (ItemHealth.IsAlive(vm.Model)) continue;
+                if (!removed.Contains(vm.Name, StringComparer.OrdinalIgnoreCase))
+                    removed.Add(vm.Name);
+                DockPins.RemoveAt(i);
+            }
+
+            // 刷新仍然保留的条目（例如暂时不可达的网络路径/U 盘条目）的置灰状态
+            foreach (var vm in Groups.SelectMany(g => g.Items).Concat(DockPins))
+                vm.RefreshHealth();
+
+            if (removed.Count > 0)
+                SaveConfig();
+        }
+        catch
+        {
+            // 清理失败不影响正常使用
+        }
+        return removed;
     }
 
     // ---------- 条目 ----------
@@ -297,16 +347,7 @@ public class MainViewModel : INotifyPropertyChanged
             return false;
         }
 
-        var clone = new LaunchItem
-        {
-            Name = item.Model.Name,
-            Target = item.Model.Target,
-            Args = item.Model.Args,
-            WorkDir = item.Model.WorkDir,
-            Kind = item.Model.Kind,
-            RunAsAdmin = item.Model.RunAsAdmin,
-            IconCache = item.Model.IconCache,
-        };
+        var clone = CloneItem(item.Model);
         var vm = new ItemVM(clone, Icons);
 
         if (index < 0 || index >= DockPins.Count)
@@ -405,16 +446,7 @@ public class MainViewModel : INotifyPropertyChanged
                 "QuickPanel", MessageBoxButton.OK, MessageBoxImage.Information);
             return;
         }
-        var clone = new LaunchItem
-        {
-            Name = item.Model.Name,
-            Target = item.Model.Target,
-            Args = item.Model.Args,
-            WorkDir = item.Model.WorkDir,
-            Kind = item.Model.Kind,
-            RunAsAdmin = item.Model.RunAsAdmin,
-            IconCache = item.Model.IconCache,
-        };
+        var clone = CloneItem(item.Model);
         DockPins.Add(new ItemVM(clone, Icons));
         SaveConfig();
     }
@@ -495,16 +527,7 @@ public class MainViewModel : INotifyPropertyChanged
         if (DockPins.Any(p => string.Equals(p.Model.Target, model.Target, StringComparison.OrdinalIgnoreCase)))
             return;
         if (DockPins.Count >= 14) return;
-        var clone = new LaunchItem
-        {
-            Name = model.Name,
-            Target = model.Target,
-            Args = model.Args,
-            WorkDir = model.WorkDir,
-            Kind = model.Kind,
-            RunAsAdmin = model.RunAsAdmin,
-            IconCache = model.IconCache,
-        };
+        var clone = CloneItem(model);
         DockPins.Add(new ItemVM(clone, Icons));
     }
 
@@ -525,19 +548,6 @@ public class MainViewModel : INotifyPropertyChanged
         if (from == to) return;
         Groups.Move(from, to);
         SaveConfig();
-    }
-
-    /// <summary>v1.13：按光标位置计算目标索引并移动（供拖拽使用）。</summary>
-    public void MoveGroupToPosition(GroupVM group, double cursorY, IList<GroupVM> ordered)
-    {
-        var target = -1;
-        for (var i = 0; i < ordered.Count; i++)
-        {
-            if (ReferenceEquals(ordered[i], group)) continue;
-            target = i;
-            break;
-        }
-        if (target >= 0) MoveGroup(group, target);
     }
 
     public event PropertyChangedEventHandler? PropertyChanged;

@@ -20,14 +20,20 @@ public class ScanAddWindow : Window
     private readonly List<CheckBox> _boxes = new();
     private List<ScannedApp> _scanned = new();
     private readonly ComboBox _groupPicker = new();
+    private readonly List<ScannedApp>? _preset;
 
-    public ScanAddWindow(MainViewModel vm)
+    /// <summary>v1.41：本次是否实际添加了条目（调用方据此决定是否清除"待添加"列表）。</summary>
+    public bool AddedAny { get; private set; }
+
+    /// <param name="preset">v1.41：预设的新发现程序列表（不重新扫描全盘）；null 时扫描桌面快捷方式。</param>
+    public ScanAddWindow(MainViewModel vm, IEnumerable<ScannedApp>? preset = null)
     {
         _vm = vm;
-        Title = "扫描添加程序";
+        _preset = preset?.ToList();
+        Title = _preset is { Count: > 0 } ? "发现新程序" : "扫描添加程序";
         Width = 640;
         Height = 540;
-        WindowStartupLocation = WindowStartupLocation.CenterOwner;
+        WindowStartupLocation = WindowStartupLocation.CenterScreen;
         ResizeMode = ResizeMode.NoResize;
         WindowStyle = WindowStyle.None;
         AllowsTransparency = true;
@@ -59,17 +65,20 @@ public class ScanAddWindow : Window
         var field = new SolidColorBrush(Color.FromArgb(0x26, 0xFF, 0xFF, 0xFF));
 
         // ── 标题区 ──
+        var isPreset = _preset is { Count: > 0 };
         var head = new StackPanel();
         head.Children.Add(new TextBlock
         {
-            Text = "扫描添加程序",
+            Text = isPreset ? "发现新程序" : "扫描添加程序",
             FontSize = 18,
             FontWeight = FontWeights.SemiBold,
             Foreground = text,
         });
         head.Children.Add(new TextBlock
         {
-            Text = "勾选要添加的程序，它们会加入下面选择的分组",
+            Text = isPreset
+                ? "检测到新安装的程序，勾选后加入下面选择的分组"
+                : "勾选要添加的程序，它们会加入下面选择的分组",
             FontSize = 12,
             Foreground = sub,
             Margin = new Thickness(0, 5, 0, 0),
@@ -77,7 +86,15 @@ public class ScanAddWindow : Window
 
         // ── 分组选择 + 批量按钮 ──
         _groupPicker.ItemsSource = _vm.Groups.Select(g => g.Name).ToList();
-        if (_groupPicker.Items.Count > 0) _groupPicker.SelectedIndex = 0;
+        var defaultGroupIndex = _vm.SelectedGroup is { } sel ? _vm.Groups.IndexOf(sel) : 0;
+        if (isPreset && !string.IsNullOrEmpty(_preset![0].GroupId))
+        {
+            // 优先落到按关键词识别出的分组（若用户保留了该分组）
+            var classified = _vm.Groups.ToList().FindIndex(g => g.Id == _preset[0].GroupId);
+            if (classified >= 0) defaultGroupIndex = classified;
+        }
+        if (_groupPicker.Items.Count > 0)
+            _groupPicker.SelectedIndex = Math.Clamp(defaultGroupIndex, 0, _groupPicker.Items.Count - 1);
         _groupPicker.Width = 150;
         _groupPicker.Height = 30;
         _groupPicker.Margin = new Thickness(8, 0, 0, 0);
@@ -106,7 +123,8 @@ public class ScanAddWindow : Window
         };
         actions.Children.Add(MakeButton("全选", () => { foreach (var b in _boxes) b.IsChecked = true; }, text));
         actions.Children.Add(MakeButton("全不选", () => { foreach (var b in _boxes) b.IsChecked = false; }, text));
-        actions.Children.Add(MakeButton("重新扫描", RunScan, text));
+        if (!isPreset)
+            actions.Children.Add(MakeButton("重新扫描", RunScan, text));
 
         var toolbar = new Grid { Margin = new Thickness(0, 14, 0, 0) };
         toolbar.Children.Add(pickerRow);
@@ -204,8 +222,16 @@ public class ScanAddWindow : Window
     {
         _host.Children.Clear();
         _boxes.Clear();
-        try { _scanned = AppScanner.Scan(); }
-        catch { _scanned = new List<ScannedApp>(); }
+        var isPreset = _preset is { Count: > 0 };
+        if (isPreset)
+        {
+            _scanned = _preset!.ToList();
+        }
+        else
+        {
+            try { _scanned = AppScanner.Scan(); }
+            catch { _scanned = new List<ScannedApp>(); }
+        }
 
         if (_scanned.Count == 0)
         {
@@ -238,7 +264,7 @@ public class ScanAddWindow : Window
                 var cb = new CheckBox
                 {
                     Content = app.Item.Name,
-                    IsChecked = false,
+                    IsChecked = isPreset, // 新发现的程序默认全选；手动扫描默认不勾
                     Tag = app,
                     Foreground = new SolidColorBrush(Color.FromRgb(0xDC, 0xDD, 0xE2)),
                     Margin = new Thickness(0, 3, 14, 3),
@@ -282,6 +308,7 @@ public class ScanAddWindow : Window
             added++;
         }
         _vm.SaveConfig();
+        AddedAny = added > 0;
 
         MessageBox.Show($"已添加 {added} 个程序到「{target.Name}」。", "QuickPanel",
             MessageBoxButton.OK, MessageBoxImage.Information);

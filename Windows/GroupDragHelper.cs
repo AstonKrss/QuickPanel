@@ -55,10 +55,14 @@ public static class GroupDragHelper
         if (from < 0 || to < 0 || from == to) return;
 
         // 拖到目标上半 → 插到目标前；下半 → 插到目标后
+        // v1.41：先按原列表算插入点，再扣除自身被移走造成的索引位移
         var pos = e.GetPosition(target);
-        if (pos.Y > target.ActualHeight / 2 && to < list.Items.Count - 1) to++;
+        var insertAt = to + (pos.Y > target.ActualHeight / 2 ? 1 : 0);
+        if (from < insertAt) insertAt--;
+        insertAt = Math.Clamp(insertAt, 0, list.Items.Count - 1);
+        if (insertAt == from) return;
 
-        move(dragged, to);
+        move(dragged, insertAt);
     }
 
     private static T? FindAncestor<T>(DependencyObject? obj) where T : DependencyObject
